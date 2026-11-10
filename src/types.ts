@@ -2,9 +2,6 @@ export interface Env {
   ORIGIN: string // deployed identity, from wrangler.toml [vars]
   RESOURCE_URL?: string // overrides ORIGIN (local dev, tests)
 
-  /** Comma-separated agent provider issuers this resource trusts. */
-  AGENT_PROVIDERS?: string
-
   /**
    * Dev-only escape hatch. A JSON object mapping an agent provider issuer to
    * the JWKS it would publish at `{iss}/.well-known/{dwk}`:

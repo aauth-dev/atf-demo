@@ -49,8 +49,6 @@ export interface Config {
    * anything. It exists to satisfy the guard.
    */
   audience: string
-  /** Agent provider issuers this resource accepts an agent token from. */
-  agentProviders: string[]
   atf: AtfPolicy
   /** Dev-only JWKS override, keyed by agent provider issuer. */
   agentProviderJwks: Record<string, { keys: JsonWebKey[] }>
@@ -109,10 +107,6 @@ export function resolveConfig(env: Env): Config {
   return {
     resourceUrl: env.RESOURCE_URL ?? origin,
     audience: origin,
-    agentProviders: (env.AGENT_PROVIDERS ?? 'https://verifiable-agent-summit-provider.vercel.app')
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean),
     atf: DEFAULT_POLICY,
     agentProviderJwks: parseJson(env.AGENT_PROVIDER_JWKS, {}),
     challengeCarrier: env.ATF_CHALLENGE_CARRIER === 'params' ? 'params' : 'bare',

@@ -193,7 +193,7 @@ async function main() {
     }
   }
 
-  // 5. no-atf — a well-formed agent token from the same trusted provider that
+  // 5. no-atf — a well-formed agent token from the same provider that
   //    carries no grade. Needs no appraisal, and so no second signature from
   //    the evaluator: the case runs on a holiday.
   {
@@ -212,7 +212,6 @@ async function main() {
   //    and which is gitignored.
   const devVars = [
     `RESOURCE_URL=${RESOURCE}`,
-    `AGENT_PROVIDERS=${AP_ISSUER}`,
     // Only the unresolvable issuer needs the override. dickhardt.github.io
     // publishes its JWKS, so overriding it would skip the discovery this mode
     // exists to exercise.

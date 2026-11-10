@@ -96,6 +96,15 @@ describe('the four interop cases', () => {
     expect(body.limits.join(' ')).toContain('did not verify the ATF evaluator')
   })
 
+  it('any agent provider is accepted — there is no iss allowlist', async () => {
+    const token = await mintAgentToken(otherApKey, agentKey, { iss: OTHER_AP })
+    const res = await signedGet(agentKey, token)
+
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as any
+    expect(body.agent_token.iss).toBe(OTHER_AP)
+  })
+
   it('2. expired — a token past exp is refused as expired_jwt', async () => {
     const t = now()
     const token = await mintAgentToken(apKey, agentKey, {
@@ -322,13 +331,6 @@ describe('conditions a better token fixes (401 challenge)', () => {
     // And what shape to sign in on the retry.
     expect(res.headers.get('Accept-Signature-Scheme')).toBe('jwt')
     expect(res.headers.get('Accept-Signature')).toContain('@authority')
-  })
-
-  it('an untrusted agent provider', async () => {
-    const token = await mintAgentToken(otherApKey, agentKey, { iss: OTHER_AP })
-    const res = await signedGet(agentKey, token)
-    const body = await expectChallenge(res)
-    expect(String(body.detail)).toContain(OTHER_AP)
   })
 
   it('a level below the minimum', async () => {

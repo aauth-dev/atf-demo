@@ -73,21 +73,24 @@ Check order is load-bearing.
 | 1 | RFC 9421 signature, then `Signature-Key` scheme is `jwt` | 401 + `Signature-Error` |
 | 2 | `typ` is `aa-agent+jwt` | 401 challenge |
 | 3 | Token layer: structure, `cnf` binding, provider signature, then expiry | 401 + `Signature-Error` |
-| 4 | `iss` is a trusted agent provider | 401 challenge |
-| 5 | The ATF claim is present | 401 challenge |
-| 6 | `profile` is one this resource reads | 401 challenge |
-| 7 | `appraisal_issuer` is an evaluator this resource named | 401 challenge |
-| 8 | `appraisal_subject` and `workload_id` agree | **403** `atf_subject_mismatch` |
-| 9 | The appraisal has not lapsed | 401 challenge |
-| 10 | `level` meets `minimum_level` | 401 challenge |
-| 11 | The token has not been revoked | 401 `agent_token_revoked` |
+| 4 | The ATF claim is present | 401 challenge |
+| 5 | `profile` is one this resource reads | 401 challenge |
+| 6 | `appraisal_issuer` is an evaluator this resource named | 401 challenge |
+| 7 | `appraisal_subject` and `workload_id` agree | **403** `atf_subject_mismatch` |
+| 8 | The appraisal has not lapsed | 401 challenge |
+| 9 | `level` meets `minimum_level` | 401 challenge |
+| 10 | The token has not been revoked | 401 `agent_token_revoked` |
 
-Checks 1–7 and 9–10 are conditions a better agent token repairs, so they all get the same
-401 challenge. Check 8 is the claim's internal consistency: the provider signed one token
+There is no agent provider allowlist. Any `iss` passes check 3 if
+`{iss}/.well-known/aauth-agent.json` serves the key that signed the token. The gate on who
+gets in is the ATF claim: its `appraisal_issuer` must be an evaluator this resource named.
+
+Checks 1–6 and 8–9 are conditions a better agent token repairs, so they all get the same
+401 challenge. Check 7 is the claim's internal consistency: the provider signed one token
 carrying both `appraisal_subject` and `workload_id`, and if they disagree the provider has
 contradicted itself. It runs before the policy checks, because policy applied to an
 incoherent claim means nothing, and it is a 403 because a fresh token from the same provider
-would carry the same contradiction. Check 11 is currency, and it is last because it is the
+would carry the same contradiction. Check 10 is currency, and it is last because it is the
 only check that reads storage — everything above it is a pure function of the token, so a
 token failing one of them never costs a KV lookup.
 
@@ -268,7 +271,6 @@ It exists so the encoding is tested and the comparison is concrete. If #145 land
 |----------|---------|---|
 | `ORIGIN` | `https://atf-demo.aauth.dev` | Deployed identity, and the audience used when verifying tokens |
 | `RESOURCE_URL` | `ORIGIN` | Overrides the published identity for local dev |
-| `AGENT_PROVIDERS` | the summit provider | Comma-separated trusted issuers |
 | `ATF_CHALLENGE_CARRIER` | `bare` | `bare` or `params` |
 | `AGENT_PROVIDER_JWKS` | — | **Dev only.** `{ "<iss>": { "keys": [...] } }`, serving discovery for a provider whose origin does not resolve |
 | `ATF_SUPERSEDED` | — | `[{ "appraisal_subject": "…", "sequence": N }]` |

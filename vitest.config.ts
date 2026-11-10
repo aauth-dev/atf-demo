@@ -13,10 +13,7 @@ export default defineConfig({
           ORIGIN: 'https://atf-demo.aauth.dev',
           RESOURCE_URL: 'https://atf-demo.aauth.dev',
           // The tests mint tokens from https://ap.test and https://other-ap.test,
-          // and serve their discovery through the mocked outbound fetch. Only
-          // the first is trusted, so the other exercises the untrusted-provider
-          // challenge.
-          AGENT_PROVIDERS: 'https://ap.test',
+          // and serve their discovery through the mocked outbound fetch.
           AGENT_PROVIDER_JWKS: '',
           ATF_CHALLENGE_CARRIER: 'bare',
           ATF_SUPERSEDED: '',

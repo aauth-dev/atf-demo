@@ -13,8 +13,6 @@ enabled = true
 
 [vars]
 ORIGIN = "https://atf-demo.aauth.dev"
-# The summit agent provider. Comma-separated to add others.
-AGENT_PROVIDERS = "https://verifiable-agent-summit-provider.vercel.app,https://dickhardt.github.io"
 # "bare" (AAuth as written) or "params" (atf-* on the challenge). See src/atf.ts.
 ATF_CHALLENGE_CARRIER = "bare"
 
@@ -42,7 +40,7 @@ id = "1fbb4f2f2ee14c1ea2236c2e4172b0f3"
 # agent provider it stands up; that file is gitignored and never deployed.
 
 [env.production]
-vars = { ORIGIN = "https://atf-demo.aauth.dev", AGENT_PROVIDERS = "https://verifiable-agent-summit-provider.vercel.app,https://dickhardt.github.io", ATF_CHALLENGE_CARRIER = "bare" }
+vars = { ORIGIN = "https://atf-demo.aauth.dev", ATF_CHALLENGE_CARRIER = "bare" }
 
 [[env.production.routes]]
 pattern = "atf-demo.aauth.dev"

@@ -266,19 +266,20 @@ function signatureErrorFor(code: string): string {
  *  1-4  are the token layer: `verifyToken` proves `typ`, structure, expiry,
  *       the `cnf` binding to the HTTP signing key, and the AP's signature
  *       against `{iss}/.well-known/{dwk}`.
- *  5-8  establish that this claim is one this resource will read at all: a
- *       trusted provider, a claim present, a known profile, a named evaluator.
- *       All fixable by presenting a different token, so all 401 challenges.
- *  9    is the claim's internal consistency. The AP signed one token carrying
+ *  5-7  establish that this claim is one this resource will read at all: a
+ *       claim present, a known profile, a named evaluator. Any agent provider
+ *       is accepted. All fixable by presenting a different token, so all 401
+ *       challenges.
+ *  8    is the claim's internal consistency. The AP signed one token carrying
  *       both `sub` and the appraisal's subject; if they disagree the AP has
  *       contradicted itself, and no policy judgment applied to an incoherent
  *       claim means anything. Checked before policy for that reason, and it is
  *       a 403 because a fresh token from the same AP would carry the same
  *       contradiction.
- *  10-11 are policy on the claim as presented — freshness and level. Pure
+ *  9-10 are policy on the claim as presented — freshness and level. Pure
  *       functions of the token, needing no external state, so they run before
  *       anything that consults the status channel. Both fixable: 401.
- *  12   is currency: whether the agent provider has withdrawn this token
+ *  11   is currency: whether the agent provider has withdrawn this token
  *       through POST /revoke. Last, because it is the only check that reads
  *       storage — everything above is a pure function of the token, and a
  *       token that fails one of those never costs a KV lookup. 401, because
@@ -329,16 +330,12 @@ export async function runGate(
     throw err
   }
 
-  // 5. A provider this resource trusts.
-  if (!config.agentProviders.includes(token.iss)) {
-    return {
-      kind: 'challenge',
-      reason: 'untrusted_agent_provider',
-      detail: `agent token iss "${token.iss}" is not an agent provider this resource accepts`,
-    }
-  }
+  // No agent provider allowlist. Any `iss` whose `{iss}/.well-known/{dwk}`
+  // serves the key that signed the token gets past the token layer; what
+  // gates access is the ATF claim below, and its `appraisal_issuer` must be
+  // an evaluator this resource named.
 
-  // 6. The claim is present.
+  // 5. The claim is present.
   const raw = token.claims[ATF_CLAIM]
   if (!raw || typeof raw !== 'object') {
     return {
@@ -349,7 +346,7 @@ export async function runGate(
   }
   const atf = raw as AtfClaim
 
-  // 7. A profile this resource reads.
+  // 6. A profile this resource reads.
   const profile = str(atf.profile)
   if (!profile || !config.atf.profiles.includes(profile)) {
     return {
@@ -359,7 +356,7 @@ export async function runGate(
     }
   }
 
-  // 8. An evaluator this resource named.
+  // 7. An evaluator this resource named.
   const evaluator = str(atf.appraisal_issuer)
   if (!evaluator || !config.atf.evaluators.includes(evaluator)) {
     return {
@@ -369,7 +366,7 @@ export async function runGate(
     }
   }
 
-  // 9. The claim agrees with the token that carries it. `workload_id` is the
+  // 8. The claim agrees with the token that carries it. `workload_id` is the
   //    TRACE subject the evaluator appraised, `appraisal_subject` the subject
   //    it named; the AP asserts both name the principal `sub` identifies. This
   //    is a proposed binding (interface contract, D-05), not a settled rule —
@@ -386,7 +383,7 @@ export async function runGate(
     }
   }
 
-  // 10. The appraisal has not lapsed. Distinct from the token's own `exp`: the
+  // 9. The appraisal has not lapsed. Distinct from the token's own `exp`: the
   //     summit AP sets token exp to min(now + ttl, appraisal.exp) so the two
   //     coincide, but nothing requires an AP to do that, and a token outliving
   //     the evidence behind it is exactly what must not be honored.
@@ -407,7 +404,7 @@ export async function runGate(
     }
   }
 
-  // 11. The grade clears the bar.
+  // 10. The grade clears the bar.
   const level = str(atf.level)
   if (!level || !levelMeets(level, config.atf.minimum_level)) {
     return {
@@ -417,7 +414,7 @@ export async function runGate(
     }
   }
 
-  // 12. Currency: has this token been withdrawn?
+  // 11. Currency: has this token been withdrawn?
   //
   //      Two checks used to sit here. One asked whether the evaluator's
   //      status channel was reachable, and one whether a superseding event
