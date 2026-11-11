@@ -4,8 +4,8 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { SELF } from 'cloudflare:test'
 import { fetch as httpsigFetch } from '@hellocoop/httpsig'
-import { clearMetadataCache } from '@aauth/resource'
 import { parseRequirementHeader } from '@aauth/protocol'
+import { clearKeyCache } from '../src/keys'
 import {
   AP,
   ATF_CLAIM,
@@ -35,7 +35,7 @@ beforeAll(async () => {
   ])
   mockAgentProvider(AP, apKey)
   mockAgentProvider(OTHER_AP, otherApKey)
-  clearMetadataCache()
+  clearKeyCache()
 })
 
 /** Assert a 401 carrying the bare agent-token challenge and the metadata link. */
@@ -163,6 +163,18 @@ describe('the four interop cases', () => {
 
     expect(res.headers.get('Signature-Error')).toBe('error=expired_jwt')
     expect(((await res.json()) as any).error).toBe('expired_jwt')
+  })
+
+  it('an iat an hour ahead of this clock is refused as clock_skew', async () => {
+    const t = now()
+    const token = await mintAgentToken(apKey, agentKey, {
+      payload: { iat: t + 3600, exp: t + 7200 },
+    })
+    const res = await signedGet(agentKey, token)
+
+    expect(res.status).toBe(401)
+    expect(res.headers.get('Signature-Error')).toBe('error=clock_skew')
+    expect(((await res.json()) as any).error).toBe('clock_skew')
   })
 })
 

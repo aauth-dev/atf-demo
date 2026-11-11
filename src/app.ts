@@ -42,6 +42,7 @@ import {
   type GateResult,
 } from './atf'
 import { claimedIdentity, emit, emitVerifyFailed } from './events'
+import { keyResolverFor } from './keys'
 import type { HonoEnv } from './types'
 
 const app = new Hono<HonoEnv>()
@@ -168,17 +169,22 @@ function challengeHeaders(config: Config): Record<string, string> {
  */
 async function gate(c: Context<HonoEnv>, config: Config): Promise<GateResult | Response> {
   const url = new URL(c.req.url)
+  // One resolver for every key this request looks up, logging each fetch.
+  const keyResolver = keyResolverFor(config, (event) => emit(c, event))
 
   // 1-2. RFC 9421, then the scheme. `supportedAlgorithms` is deliberately not
   //      narrowed: the summit agent provider signs Ed25519 and other agent
   //      providers sign ES256, and both must verify.
-  const sigResult = await httpSigVerify({
-    method: c.req.method,
-    authority: url.host,
-    path: url.pathname,
-    query: url.search ? url.search.slice(1) : undefined,
-    headers: c.req.raw.headers,
-  })
+  const sigResult = await httpSigVerify(
+    {
+      method: c.req.method,
+      authority: url.host,
+      path: url.pathname,
+      query: url.search ? url.search.slice(1) : undefined,
+      headers: c.req.raw.headers,
+    },
+    { keyResolver }
+  )
 
   if (!sigResult.verified) {
     const noSig = !c.req.header('signature') && !c.req.header('signature-input')
@@ -239,7 +245,8 @@ async function gate(c: Context<HonoEnv>, config: Config): Promise<GateResult | R
     config,
     undefined,
     undefined,
-    c.env.REVOCATIONS
+    c.env.REVOCATIONS,
+    keyResolver
   )
 }
 
@@ -439,7 +446,11 @@ app.post('/revoke', async (c) => {
       headers: c.req.raw.headers,
       body,
     },
-    { requireContentDigest: true }
+    {
+      requireContentDigest: true,
+      // A caller signing under `jwks_uri` has its key discovered here.
+      keyResolver: keyResolverFor(config, (event) => emit(c, event)),
+    }
   )
 
   if (!sigResult.verified) {

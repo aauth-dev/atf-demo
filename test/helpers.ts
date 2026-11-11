@@ -148,9 +148,12 @@ let mockInstalled = false
 export function installMockFetch(): void {
   if (mockInstalled) return
   mockInstalled = true
-  globalThis.fetch = (async (input: RequestInfo | URL) => {
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const href =
       typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    // Build the Request workerd would, so an init the runtime rejects fails
+    // here as it does in production (`redirect: 'error'` does).
+    new Request(href, init)
     const url = new URL(href)
     const handler = mockRoutes.get(url.origin)?.get(url.pathname)
     if (!handler) throw new Error(`unmocked outbound fetch: ${href}`)

@@ -27,11 +27,19 @@ import {
   Token,
   serializeDictionary,
   type Dictionary,
+  type KeyResolver,
   type Parameters,
 } from '@hellocoop/httpsig'
-import { AAuthTokenError, TOKEN_TYP, buildAAuthHeader, verifyToken } from '@aauth/resource'
+import {
+  AAuthTokenError,
+  CLOCK_SKEW,
+  TOKEN_TYP,
+  buildAAuthHeader,
+  verifyToken,
+} from '@aauth/resource'
 import type { VerifiedAgentToken } from '@aauth/resource'
 import { ATF_CLAIM, levelMeets, type Config } from './config'
+import { keyResolverFor } from './keys'
 
 /** The ATF claim as the summit agent provider mints it. Every member is the
  *  AP's assertion; none of it is verified against the evaluator here. */
@@ -196,38 +204,6 @@ export function buildAtfChallenge(config: Config): string {
   return serializeDictionary(dict)
 }
 
-/**
- * A `fetch` that serves key discovery for agent providers named in the
- * dev-only `AGENT_PROVIDER_JWKS` override, and falls through to the network
- * for everything else. Absent the override this is the global fetch and
- * discovery works normally.
- */
-export function discoveryFetch(config: Config): typeof fetch {
-  const overrides = config.agentProviderJwks
-  if (Object.keys(overrides).length === 0) return fetch
-
-  return (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const href =
-      typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-    const url = new URL(href)
-    const jwks = overrides[url.origin]
-    if (jwks) {
-      // Serve both legs of `{iss}/.well-known/{dwk}` discovery: the metadata
-      // document, and the JWKS its `jwks_uri` points at.
-      if (url.pathname.startsWith('/.well-known/') && url.pathname.endsWith('.json')) {
-        if (url.pathname === '/.well-known/jwks.json') {
-          return Response.json(jwks)
-        }
-        return Response.json({
-          issuer: url.origin,
-          jwks_uri: `${url.origin}/.well-known/jwks.json`,
-        })
-      }
-    }
-    return fetch(input as RequestInfo, init)
-  }) as typeof fetch
-}
-
 /** Seconds of clock skew tolerated on expiry, matching `verifyToken`'s default. */
 export const CLOCK_TOLERANCE_SECONDS = 60
 
@@ -253,6 +229,10 @@ function signatureErrorFor(code: string): string {
       return 'expired_jwt'
     case 'key_binding_failed':
       return 'invalid_signature'
+    // An `iat` further ahead of this clock than the tolerance. The registry
+    // has the code, and `verifyToken` reports it under the same name.
+    case CLOCK_SKEW:
+      return 'clock_skew'
     default:
       return 'invalid_jwt'
   }
@@ -284,6 +264,9 @@ function signatureErrorFor(code: string): string {
  *       storage — everything above is a pure function of the token, and a
  *       token that fails one of those never costs a KV lookup. 401, because
  *       a revoked token is repaired the same way an expired one is.
+ *
+ * `keyResolver` discovers the agent provider's key (src/keys.ts). Pass the
+ * request's, so the fetch is logged; without one the lookup is quiet.
  */
 export async function runGate(
   jwtRaw: string,
@@ -292,7 +275,8 @@ export async function runGate(
   config: Config,
   now: number = Math.floor(Date.now() / 1000),
   clockToleranceSeconds = CLOCK_TOLERANCE_SECONDS,
-  revocations?: KVNamespace
+  revocations?: KVNamespace,
+  keyResolver: KeyResolver = keyResolverFor(config)
 ): Promise<GateResult> {
   // 3. The right kind of token. A person or auth token here is not a failure
   //    of this endpoint's contract so much as the wrong flow entirely.
@@ -304,12 +288,12 @@ export async function runGate(
     }
   }
 
-  // 4. Token layer. In practice most of this has already happened: httpsig's
-  //    `verify` under scheme=jwt resolves the signing key from the token's
-  //    `cnf`, so a malformed or expired token dies there with a registered
-  //    Signature Error Code before reaching here. This runs the checks the
-  //    signature layer does not: `typ`, required claims, and the AP signature
-  //    against `{iss}/.well-known/{dwk}`.
+  // 4. Token layer. httpsig's `verify` under scheme=jwt resolves the signing
+  //    key from the token's `cnf`, so a malformed token dies there with a
+  //    registered Signature Error Code before reaching here. It judges no
+  //    claim of an assertion it has not authenticated, `exp` included. This
+  //    runs the rest: `typ`, required claims, the AP signature against
+  //    `{iss}/.well-known/{dwk}`, then `exp` and `iat`.
   let token: VerifiedAgentToken
   try {
     const verified = await verifyToken({
@@ -317,7 +301,7 @@ export async function runGate(
       httpSignatureThumbprint: thumbprint,
       resource: config.audience,
       accept: ['agent'],
-      fetch: discoveryFetch(config),
+      keyResolver,
       clockToleranceSeconds,
       now,
     })
