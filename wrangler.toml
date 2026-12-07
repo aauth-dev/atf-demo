@@ -1,7 +1,9 @@
 name = "atf-demo-aauth-dev"
 main = "src/index.ts"
-compatibility_date = "2025-04-01"
-compatibility_flags = ["nodejs_compat"]
+compatibility_date = "2026-12-01"
+# webcrypto_modern_algorithms: WebCrypto ML-DSA, so agent tokens and HTTP
+# signatures made with ML-DSA-65 verify. [env.production] inherits both.
+compatibility_flags = ["nodejs_compat", "webcrypto_modern_algorithms"]
 
 # Opt in to the account-level Workers Trace Events Logpush job (forensic
 # archive). Per-worker opt-in is required — without this the account job

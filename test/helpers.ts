@@ -1,5 +1,6 @@
 // Test scaffolding. Nothing here mocks the protocol: the tokens are real
-// Ed25519 JWTs, the requests carry real RFC 9421 signatures, and the agent
+// Ed25519, ML-DSA-65 or RS256 JWTs, the requests carry real RFC 9421
+// signatures, and the agent
 // provider's discovery documents are served through a mocked outbound fetch
 // the same way `AGENT_PROVIDER_JWKS` serves them in local dev.
 
@@ -13,10 +14,31 @@ export const EVALUATOR = 'https://demo.verifiedagents.ai'
 export const ATF_CLAIM = 'https://agentictrustframework.ai/atf'
 export const SUBJECT = 'spiffe://example.org/agent/planner'
 
+export type TestAlg = 'Ed25519' | 'ML-DSA-65' | 'RS256'
+
 export interface TestKey {
+  alg: TestAlg
   privateKey: CryptoKey
   privateJwk: JsonWebKey
   publicJwk: JsonWebKey & { kid: string }
+}
+
+/** WebCrypto parameters per JOSE alg. ML-DSA needs the
+ *  webcrypto_modern_algorithms compatibility flag (wrangler.toml). */
+const GENERATE: Record<TestAlg, AlgorithmIdentifier | RsaHashedKeyGenParams> = {
+  Ed25519: { name: 'Ed25519' },
+  'ML-DSA-65': { name: 'ML-DSA-65' },
+  RS256: {
+    name: 'RSASSA-PKCS1-v1_5',
+    modulusLength: 2048,
+    publicExponent: new Uint8Array([1, 0, 1]),
+    hash: 'SHA-256',
+  },
+}
+const SIGN: Record<TestAlg, AlgorithmIdentifier> = {
+  Ed25519: { name: 'Ed25519' },
+  'ML-DSA-65': { name: 'ML-DSA-65' },
+  RS256: { name: 'RSASSA-PKCS1-v1_5' },
 }
 
 const enc = new TextEncoder()
@@ -27,27 +49,35 @@ function b64url(bytes: Uint8Array): string {
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
-export async function generateEd25519(): Promise<TestKey> {
-  const pair = (await crypto.subtle.generateKey({ name: 'Ed25519' }, true, [
-    'sign',
-    'verify',
-  ])) as CryptoKeyPair
+export async function generateKey(
+  alg: TestAlg,
+  modulusLength = 2048
+): Promise<TestKey> {
+  const params =
+    alg === 'RS256' ? { ...(GENERATE.RS256 as RsaHashedKeyGenParams), modulusLength } : GENERATE[alg]
+  const pair = (await crypto.subtle.generateKey(params, true, ['sign', 'verify'])) as CryptoKeyPair
   const privateJwk = (await crypto.subtle.exportKey('jwk', pair.privateKey)) as JsonWebKey
-  privateJwk.alg = 'Ed25519'
-  const { d: _d, key_ops: _ko, ext: _ext, ...pub } = privateJwk as Record<string, unknown>
-  const publicJwk = { ...pub, key_ops: ['verify'], alg: 'Ed25519' } as JsonWebKey
+  privateJwk.alg = alg
+  delete privateJwk.key_ops
+  const { key_ops: _ko, ext: _ext, ...pub } = (await crypto.subtle.exportKey(
+    'jwk',
+    pair.publicKey
+  )) as JsonWebKey
+  const publicJwk = { ...pub, key_ops: ['verify'], alg } as JsonWebKey
   const kid = await calculateThumbprint(publicJwk)
-  return { privateKey: pair.privateKey, privateJwk, publicJwk: { ...publicJwk, kid } }
+  return { alg, privateKey: pair.privateKey, privateJwk, publicJwk: { ...publicJwk, kid } }
 }
+
+export const generateEd25519 = (): Promise<TestKey> => generateKey('Ed25519')
 
 export async function signJWT(
   header: Record<string, unknown>,
   payload: Record<string, unknown>,
-  key: CryptoKey
+  key: TestKey
 ): Promise<string> {
   const h = b64url(enc.encode(JSON.stringify(header)))
   const p = b64url(enc.encode(JSON.stringify(payload)))
-  const sig = await crypto.subtle.sign('Ed25519', key, enc.encode(`${h}.${p}`))
+  const sig = await crypto.subtle.sign(SIGN[key.alg], key.privateKey, enc.encode(`${h}.${p}`))
   return `${h}.${p}.${b64url(new Uint8Array(sig))}`
 }
 
@@ -107,9 +137,9 @@ export async function mintAgentToken(
     ...options.payload,
   }
   return signJWT(
-    { alg: 'Ed25519', typ: 'aa-agent+jwt', kid: apKey.publicJwk.kid },
+    { alg: apKey.alg, typ: 'aa-agent+jwt', kid: apKey.publicJwk.kid },
     payload,
-    apKey.privateKey
+    apKey
   )
 }
 

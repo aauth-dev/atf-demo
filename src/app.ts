@@ -170,8 +170,9 @@ async function gate(c: Context<HonoEnv>, config: Config): Promise<GateResult | R
   const url = new URL(c.req.url)
 
   // 1-2. RFC 9421, then the scheme. `supportedAlgorithms` is deliberately not
-  //      narrowed: the summit agent provider signs Ed25519 and other agent
-  //      providers sign ES256, and both must verify.
+  //      narrowed: AAuth requires RS256 and ML-DSA-65 (an agent's cnf key is
+  //      RS256 under local-keys 3), the summit agent provider signs Ed25519
+  //      and other agent providers sign ES256, and all must verify.
   const sigResult = await httpSigVerify({
     method: c.req.method,
     authority: url.host,

@@ -13,6 +13,7 @@ import {
   RESOURCE,
   atfClaim,
   generateEd25519,
+  generateKey,
   installMockFetch,
   mintAgentToken,
   mockAgentProvider,
@@ -377,16 +378,20 @@ describe('conditions a better token fixes (401 challenge)', () => {
     expect(String(body.detail)).toContain('expired')
   })
 
-  it('applies the same clock tolerance to the appraisal as to the token', async () => {
-    // With zero tolerance here and 60 seconds at the token layer, a token in
-    // that window would be refused as a stale appraisal rather than as
-    // expired_jwt — the same condition reporting under two codes depending on
-    // how fast the caller was. Just inside the tolerance is accepted.
-    const token = await mintAgentToken(apKey, agentKey, {
+  it('judges the appraisal expiry as the token layer judges exp: no tolerance', async () => {
+    // verifyToken refuses a token whose exp has passed by any amount (AAuth
+    // §Expiry and the Refresh Margin). The appraisal is held to the same rule,
+    // so five seconds past is stale and five seconds ahead is accepted.
+    const lapsed = await mintAgentToken(apKey, agentKey, {
       atf: atfClaim({ exp: now() - 5 }),
     })
-    const res = await signedGet(agentKey, token)
-    expect(res.status).toBe(200)
+    const body = await expectChallenge(await signedGet(agentKey, lapsed))
+    expect(String(body.detail)).toContain('expired')
+
+    const live = await mintAgentToken(apKey, agentKey, {
+      atf: atfClaim({ exp: now() + 5 }),
+    })
+    expect((await signedGet(agentKey, live)).status).toBe(200)
   })
 })
 
@@ -420,5 +425,59 @@ describe('GET /api/summarize', () => {
     const token = await mintAgentToken(apKey, agentKey, { atf: atfClaim({ level: 'junior' }) })
     const res = await signedGet(agentKey, token, '/api/summarize')
     await expectChallenge(res)
+  })
+})
+
+describe('required algorithms: RS256 and ML-DSA-65', () => {
+  // AAuth requires every party to verify both. Agent providers sign agent
+  // tokens with ML-DSA-65 (RFC 9964, kty AKP); the agent's cnf key is RS256
+  // with a 2048-bit modulus. Under workerd, ML-DSA needs the
+  // webcrypto_modern_algorithms flag that wrangler.toml sets.
+  const MLDSA_AP = 'https://mldsa-ap.test'
+
+  it('accepts an ML-DSA-65 agent token whose cnf key is RS256', async () => {
+    const [mldsaAp, rsaAgent] = await Promise.all([
+      generateKey('ML-DSA-65'),
+      generateKey('RS256'),
+    ])
+    expect(mldsaAp.publicJwk.kty).toBe('AKP')
+    mockAgentProvider(MLDSA_AP, mldsaAp)
+    const token = await mintAgentToken(mldsaAp, rsaAgent, { iss: MLDSA_AP })
+    const res = await signedGet(rsaAgent, token)
+
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as any
+    expect(body.agent_token.iss).toBe(MLDSA_AP)
+    expect(body.atf.level).toBe('senior')
+  })
+
+  it('accepts an ML-DSA-65 cnf key (AKP; @aauth/resource 3.2.0)', async () => {
+    // An agent provider of its own: the JWKS cached for MLDSA_AP holds another key.
+    const ap = 'https://mldsa-ap-2.test'
+    const [mldsaAp, mldsaAgent] = await Promise.all([
+      generateKey('ML-DSA-65'),
+      generateKey('ML-DSA-65'),
+    ])
+    mockAgentProvider(ap, mldsaAp)
+    const token = await mintAgentToken(mldsaAp, mldsaAgent, { iss: ap })
+    const res = await signedGet(mldsaAgent, token)
+    expect(res.status).toBe(200)
+  })
+
+  it('accepts an Ed25519 agent token whose cnf key is RS256', async () => {
+    const rsaAgent = await generateKey('RS256')
+    const token = await mintAgentToken(apKey, rsaAgent)
+    const res = await signedGet(rsaAgent, token)
+    expect(res.status).toBe(200)
+  })
+
+  it('refuses an RS256 cnf key under 2048 bits as invalid_key', async () => {
+    // RFC 7518 §3.3. @hellocoop/httpsig enforces the floor on the request
+    // signature; jose enforces it on JWTs.
+    const weakAgent = await generateKey('RS256', 1024)
+    const token = await mintAgentToken(apKey, weakAgent)
+    const res = await signedGet(weakAgent, token)
+    await expectChallenge(res)
+    expect(res.headers.get('Signature-Error')).toBe('error=invalid_key')
   })
 })

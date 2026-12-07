@@ -341,9 +341,12 @@ crypto.createPrivateKey(pem).export({ format: 'jwk' })  // then add alg: 'Ed2551
 
 ### Two things that will bite
 
-**Do not narrow `supportedAlgorithms`.** The summit agent provider signs Ed25519 and the
-GitHub Pages provider at `dickhardt.github.io` signs ES256. Both must verify, so the
-verifier keeps the library's full default set.
+**Do not narrow `supportedAlgorithms`.** AAuth requires every party to verify RS256 and
+ML-DSA-65: agent providers move to ML-DSA-65 keys, and an agent's `cnf` key is RS256 (2048-bit
+minimum). The summit agent provider signs Ed25519 and the GitHub Pages provider at
+`dickhardt.github.io` signs ES256. All of them must verify, so the verifier keeps the library's
+full default set. ML-DSA in workerd needs the `webcrypto_modern_algorithms` compatibility flag,
+which `wrangler.toml` sets.
 
 **`@authority` is a covered component.** The custom-domain route lives under
 `[env.production]` rather than at the top level of `wrangler.toml`: `wrangler dev` rewrites

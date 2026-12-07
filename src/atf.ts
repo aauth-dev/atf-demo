@@ -228,7 +228,9 @@ export function discoveryFetch(config: Config): typeof fetch {
   }) as typeof fetch
 }
 
-/** Seconds of clock skew tolerated on expiry, matching `verifyToken`'s default. */
+/** Seconds a token's `iat` may run ahead of this clock, matching `verifyToken`'s
+ *  default. Since `@aauth/resource` 2.4.0 it bounds `iat` alone: `exp` is
+ *  judged with no tolerance (AAuth §Expiry and the Refresh Margin). */
 export const CLOCK_TOLERANCE_SECONDS = 60
 
 function str(value: unknown): string | undefined {
@@ -251,6 +253,8 @@ function signatureErrorFor(code: string): string {
   switch (code) {
     case 'token_expired':
       return 'expired_jwt'
+    case 'clock_skew':
+      return 'clock_skew'
     case 'key_binding_failed':
       return 'invalid_signature'
     default:
@@ -388,15 +392,16 @@ export async function runGate(
   //     coincide, but nothing requires an AP to do that, and a token outliving
   //     the evidence behind it is exactly what must not be honored.
   //
-  //     The same clock tolerance the token layer applies is applied here. It
-  //     has to be the same number: with zero tolerance here and 60 seconds
-  //     there, a token in that 60-second window is refused by this check
-  //     rather than as `expired_jwt`, so the same condition reports under two
-  //     different codes depending on how fast the caller was. Skew tolerance
-  //     exists so an honest client is not punished for clock drift, and that
-  //     applies to the appraisal's expiry exactly as it does to the token's.
+  //     The appraisal's expiry is judged as the token layer judges `exp`:
+  //     against this clock with no tolerance (AAuth §Expiry and the Refresh
+  //     Margin; `verifyToken` since `@aauth/resource` 2.4.0). It has to be the
+  //     same rule: were this check stricter than the token layer, a token
+  //     whose exp and appraisal exp coincide would be refused here rather
+  //     than as `expired_jwt`, the same condition reporting under two codes;
+  //     were it looser, a token would be honored after the evidence behind it
+  //     lapsed.
   const atfExp = typeof atf.exp === 'number' ? atf.exp : undefined
-  if (atfExp === undefined || atfExp < now - clockToleranceSeconds) {
+  if (atfExp === undefined || atfExp <= now) {
     return {
       kind: 'challenge',
       reason: 'atf_appraisal_stale',
