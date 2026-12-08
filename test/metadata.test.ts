@@ -42,6 +42,14 @@ describe('metadata', () => {
     expect(metadata.revocation_endpoint).toBe(`${RESOURCE}/revoke`)
   })
 
+  it('lists ML-DSA-65 first in accept_signature_algs', async () => {
+    // A person server signs for this resource with ML-DSA-65 only when the
+    // list names it.
+    const res = await SELF.fetch(`${RESOURCE}/.well-known/aauth-resource.json`)
+    const metadata = (await res.json()) as { accept_signature_algs?: string[] }
+    expect(metadata.accept_signature_algs).toEqual(['ML-DSA-65', 'RS256', 'Ed25519', 'ES256'])
+  })
+
   it('publishes no jwks_uri: it issues no tokens and signs no calls', async () => {
     const res = await SELF.fetch(`${RESOURCE}/.well-known/aauth-resource.json`)
     const metadata = (await res.json()) as Record<string, unknown>

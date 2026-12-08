@@ -88,6 +88,15 @@ app.use(
 // calls of its own. This one verifies agent signatures and answers; it issues
 // nothing and signs nothing, so it publishes no keys and holds no secret.
 
+// Signature algorithms this resource verifies, in order of preference
+// (AAuth §Server Metadata, accept_signature_algs). verifyToken verifies each
+// of them on the agent token, and httpsig on the request signature, here and
+// on /revoke. A person server reads the list to choose how it signs the
+// tokens it issues for this resource and its own requests here: the Hellō
+// Wallet signs with ML-DSA-65 only for a recipient that lists it, and with
+// Ed25519 otherwise.
+const ACCEPT_SIGNATURE_ALGS = ['ML-DSA-65', 'RS256', 'Ed25519', 'ES256']
+
 app.get('/.well-known/aauth-resource.json', (c) => {
   const config = resolveConfig(c.env)
   return c.json({
@@ -109,6 +118,8 @@ app.get('/.well-known/aauth-resource.json', (c) => {
     // SHOULD therefore provide a revocation endpoint, and where none is
     // reached that access is bounded by the agent token lifetime alone."
     revocation_endpoint: `${config.resourceUrl}/revoke`,
+
+    accept_signature_algs: ACCEPT_SIGNATURE_ALGS,
 
     // The ATF requirement, under the namespace ATF owns. A resource's ATF
     // policy is ATF's to define; AAuth's document just carries it.
